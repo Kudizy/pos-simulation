@@ -1,0 +1,50 @@
+# Kudizy POS – application Android
+
+Application Android (Kotlin, Jetpack Compose) qui affiche la caisse dans une WebView et imprime les tickets en Bluetooth (ESC/POS, 80 mm).
+
+**Phase actuelle : test d'impression.** L'application ouvre la page `app/src/main/assets/print-test/index.html`, embarquée dans l'APK et utilisable hors ligne. C'est l'équivalent Android de `/print-test` (Windows).
+
+- Contrat du pont pour le développeur front : [BRIDGE.md](BRIDGE.md)
+- Android 10 (API 29) minimum.
+
+## Lancer
+
+```bash
+cd android-pos
+./gradlew :app:installDebug      # appareil branché en USB (débogage USB activé)
+./gradlew :app:testDebugUnitTest # tests unitaires (encodage ESC/POS, file d'impression)
+```
+
+Ou ouvrir `android-pos/` dans Android Studio, puis cliquer sur ▶.
+
+Déboguer la page : Chrome sur l'ordinateur → `chrome://inspect` (builds debug uniquement).
+
+## Tester sans imprimante (émulateur)
+
+L'émulateur n'a pas de Bluetooth. On utilise alors le simulateur d'imprimante réseau :
+
+```bash
+docker run -d --name imprimante-virtuelle -p 9100:9100 -p 8080:80 gilbertfl/escpos-netprinter:3.2
+# Mac Apple Silicon : ajouter --platform linux/amd64
+```
+
+Dans la page : section 2, choisir « Réseau (IP) », adresse `10.0.2.2:9100`, puis Enregistrer. Les tickets s'affichent sur http://localhost:8080.
+
+Sur un vrai téléphone branché en USB : `adb reverse tcp:9100 tcp:9100`, puis utiliser l'adresse `127.0.0.1:9100`.
+
+## Architecture
+
+```
+ui/        MainActivity (Compose), WebShell (WebView, retour, écran « Réessayer »)
+bridge/    PrintBridge (window.KudizyPrint), BridgeProtocol (format JSON), TicketParser
+printing/  PrinterService (cas d'usage), PrintQueue (ordre, doublons, reconnexion),
+           escpos/ (encodage, pages de code, état DLE EOT), transport/ (Bluetooth SPP, TCP),
+           bluetooth/ (autorisations, recherche, appairage), PrinterRepository (imprimante mémorisée)
+AppContainer  relie le tout (sans framework d'injection de dépendances)
+```
+
+Règle de dépendance : `ui → bridge → printing`. La couche `printing` ne connaît ni la WebView ni le JSON.
+
+## Passer à la vraie caisse
+
+Dans `ui/WebConfig.kt` : remplacer `START_URL` par l'URL de la caisse, et ajouter son origine à `BRIDGE_ORIGINS`.

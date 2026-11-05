@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kudizy – Test d'impression Android</title>
+<!--
+  Android version of /print-test (Windows). Same look and same tests, but it talks to
+  the Kudizy POS app through window.KudizyPrint (see android-pos/BRIDGE.md) instead of
+  the Print Connector HTTP API.
+-->
+<style>
+  :root { --vert:#078942; --rouge:#c62828; --orange:#d97706; --gris:#6b7280; --bord:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:#f6f7f9; color:#111827; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 40px; }
+  .marque { display:flex; align-items:center; gap:12px; margin:0 0 6px; }
+  .marque img { width:40px; height:40px; flex-shrink:0; border-radius:9px; }
+  h1 { font-size:20px; margin:0; }
+  .sous-titre { color:var(--gris); margin:0 0 18px; }
+  section { background:#fff; border:1px solid var(--bord); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .ligne { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid #d1d5db; border-radius:8px; min-width:0; background:#fff; }
+  input.petit { width:80px; }
+  button { font:inherit; padding:9px 14px; border:0; border-radius:8px; background:var(--vert); color:#fff; cursor:pointer; }
+  button.secondaire { background:#fff; color:#111827; border:1px solid #d1d5db; }
+  button:disabled { opacity:.5; cursor:default; }
+  .etat { display:flex; align-items:center; gap:8px; font-weight:600; }
+  .pastille { width:12px; height:12px; border-radius:50%; background:#9ca3af; flex-shrink:0; }
+  .ok .pastille { background:var(--vert); } .ko .pastille { background:var(--rouge); }
+  .detail { color:var(--gris); font-size:13px; margin-top:4px; }
+  .infos { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; color:#374151; margin-top:8px; }
+  #journal { font:13px/1.5 ui-monospace,Menlo,Consolas,monospace; background:#111827; color:#e5e7eb; border-radius:8px; padding:10px; height:220px; overflow:auto; white-space:pre-wrap; }
+  .j-ok { color:#86efac; } .j-ko { color:#fca5a5; }
+  .masque { display:none !important; }
+  .liste { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
+  .liste label { display:flex; gap:10px; align-items:center; padding:8px 10px; border:1px solid var(--bord); border-radius:8px; cursor:pointer; }
+  .liste label small { color:var(--gris); }
+  .liste .titre { font-size:12px; font-weight:600; color:var(--gris); text-transform:uppercase; margin-top:4px; }
+  .champ { display:flex; flex-direction:column; gap:4px; font-size:13px; color:#374151; }
+  .grille { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:6px; font-size:13px; }
+  .grille div { display:flex; gap:8px; align-items:center; }
+  .grille .vu { color:#065f46; font-weight:600; }
+  .alerte { background:#fff7ed; border:1px solid #fdba74; border-radius:8px; padding:10px 12px; font-size:13px; color:#9a3412; }
+</style>
+</head>
+<body>
+<main>
+  <div class="marque">
+    <img src="kudizy-pos-app-icon.svg" width="40" height="40" alt="Kudizy">
+    <h1>Kudizy – Test d'impression</h1>
+  </div>
+  <p class="sous-titre">Vérifie que la caisse imprime bien en Bluetooth depuis ce téléphone ou cette tablette, via l'application Kudizy POS.</p>
+
+  <div id="sans-pont" class="alerte masque" style="margin-bottom:14px">
+    Pont d'impression absent : ouvrez cette page dans l'application Kudizy POS (Android). Si c'est déjà le cas, mettez à jour « Android System WebView » depuis le Play Store.
+  </div>
+
+  <section>
+    <h2>1. État</h2>
+    <div id="etat" class="etat"><span class="pastille"></span><span id="etat-texte">Recherche…</span></div>
+    <div id="etat-detail" class="detail"></div>
+    <div class="infos">
+      <span id="info-bt">Bluetooth : –</span>
+      <span id="info-autorisation">Autorisation : –</span>
+      <span id="info-imprimante">Imprimante : –</span>
+    </div>
+    <div class="ligne" style="margin-top:10px">
+      <button id="btn-autoriser" class="masque">Autoriser le Bluetooth</button>
+      <button id="btn-activer" class="masque">Activer le Bluetooth</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Choisir l'imprimante</h2>
+    <div class="ligne">
+      <select id="transport">
+        <option value="bt">Bluetooth</option>
+        <option value="tcp">Réseau (IP) – simulateur</option>
+      </select>
+      <button id="btn-appairees" class="secondaire">Imprimantes appairées</button>
+      <button id="btn-rechercher" class="secondaire">Rechercher à proximité</button>
+    </div>
+    <div id="bloc-bt">
+      <div id="liste" class="liste"></div>
+    </div>
+    <div id="bloc-tcp" class="masque" style="margin-top:8px">
+      <label class="champ">Adresse (hôte:port)
+        <input id="ip" value="10.0.2.2:9100" placeholder="192.168.1.50:9100">
+      </label>
+      <p class="detail">Depuis l'émulateur, 10.0.2.2 désigne l'ordinateur. Simulateur Docker :
+        <code>docker run -d --name imprimante-virtuelle -p 9100:9100 -p 8080:80 gilbertfl/escpos-netprinter:3.2</code>,
+        tickets visibles sur http://localhost:8080 (sur l'ordinateur).</p>
+    </div>
+    <div class="ligne" style="margin-top:10px">
+      <label class="champ">Page de code (accents)
+        <select id="codepage">
+          <option value="PC858" data-n="19">PC858</option>
+          <option value="PC850" data-n="2">PC850</option>
+          <option value="WPC1252" data-n="16">WPC1252</option>
+        </select>
+      </label>
+      <label class="champ">N° ESC t
+        <input id="codepage-n" class="petit" inputmode="numeric" value="19">
+      </label>
+      <button id="btn-enregistrer" style="align-self:flex-end">Enregistrer</button>
+    </div>
+    <p class="detail">Si les accents sortent mal, essayez une autre page de code ou un autre numéro (voir la page d'autotest de l'imprimante).</p>
+  </section>
+
+  <section>
+    <h2>3. Tests</h2>
+    <div class="ligne">
+      <button id="btn-test">Imprimer un ticket</button>
+      <button id="btn-double" class="secondaire">Même ticket 2×</button>
+      <button id="btn-deux" class="secondaire">2 tickets différents</button>
+      <button id="btn-serie" class="secondaire">50 tickets</button>
+      <button id="btn-etat" class="secondaire">Vérifier l'état</button>
+    </div>
+    <div id="compteur" class="detail"></div>
+  </section>
+
+  <section>
+    <h2>4. États remontés</h2>
+    <p class="detail" style="margin:0 0 8px">Chaque état se coche dès que l'application l'a renvoyé au moins une fois.</p>
+    <div id="grille" class="grille"></div>
+  </section>
+
+  <section>
+    <div class="ligne" style="justify-content:space-between;margin-bottom:10px">
+      <h2 style="margin:0">Journal</h2>
+      <button id="btn-effacer" class="secondaire">Effacer</button>
+    </div>
+    <div id="journal"></div>
+  </section>
+</main>
+
+<script>
+// ---- Bridge shim: turns KudizyPrint messages into Promises (see BRIDGE.md) ----------
+const pont = (() => {
+  const natif = window.KudizyPrint;
+  if (!natif) return null;
+  let suivant = 0;
+  const enAttente = new Map();
+  const ecouteurs = [];
+  natif.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.event) { ecouteurs.forEach((f) => f(m)); return; }
+    const resoudre = enAttente.get(m.id);
+    if (resoudre) { enAttente.delete(m.id); resoudre(m); }
+  };
+  return {
+    call(method, params) {
+      const id = ++suivant;
+      return new Promise((resoudre) => {
+        enAttente.set(id, resoudre);
+        natif.postMessage(JSON.stringify({ id, method, params: params || {} }));
+      });
+    },
+    onEvent(f) { ecouteurs.push(f); },
+  };
+})();
+
+// ---- Page ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+
+const ETATS = {
+  READY: "Prête",
+  OFFLINE: "Non prête / hors ligne",
+  NOT_FOUND: "Introuvable",
+  PAPER_OUT: "Plus de papier",
+  COVER_OPEN: "Capot ouvert",
+  BT_OFF: "Bluetooth coupé",
+  PERMISSION_DENIED: "Autorisation refusée",
+  NO_PRINTER: "Aucune imprimante",
+  PRINTED: "Impression OK",
+  PRINT_FAILED: "Impression échouée",
+};
+const vus = new Set();
+
+function dessinerGrille() {
+  $("grille").innerHTML = "";
+  for (const [code, libelle] of Object.entries(ETATS)) {
+    const d = document.createElement("div");
+    d.className = vus.has(code) ? "vu" : "";
+    d.textContent = (vus.has(code) ? "☑ " : "☐ ") + libelle;
+    $("grille").append(d);
+  }
+}
+function marquer(code) {
+  if (code && ETATS[code] && !vus.has(code)) { vus.add(code); dessinerGrille(); }
+}
+
+function journal(texte, ok) {
+  const l = document.createElement("div");
+  if (ok === true) l.className = "j-ok";
+  if (ok === false) l.className = "j-ko";
+  l.textContent = new Date().toLocaleTimeString("fr-FR") + "  " + texte;
+  $("journal").prepend(l);
+}
+
+function afficherEtat(ok, texte, detail) {
+  $("etat").className = "etat " + (ok ? "ok" : "ko");
+  $("etat-texte").textContent = texte;
+  $("etat-detail").textContent = detail || "";
+}
+
+function afficherStatut(s) {
+  marquer(s.state);
+  afficherEtat(s.state === "READY", ETATS[s.state] || s.state, s.message);
+  if (s.bluetooth) {
+    $("info-bt").textContent = "Bluetooth : " + (!s.bluetooth.available ? "absent" : s.bluetooth.enabled ? "activé" : "désactivé");
+    $("info-autorisation").textContent = "Autorisation : " + (s.bluetooth.permission ? "accordée" : "non accordée");
+    $("btn-autoriser").classList.toggle("masque", s.bluetooth.permission);
+    $("btn-activer").classList.toggle("masque", !s.bluetooth.available || s.bluetooth.enabled);
+  }
+  if (s.printer !== undefined) {
+    $("info-imprimante").textContent = "Imprimante : " + (s.printer ? s.printer.name + " (" + s.printer.codepage + ")" : "aucune");
+    if (s.printer) {
+      $("transport").value = s.printer.transport;
+      $("codepage").value = s.printer.codepage;
+      $("codepage-n").value = s.printer.codepage_number;
+      if (s.printer.transport === "tcp") $("ip").value = s.printer.address;
+      basculerTransport();
+    }
+  }
+}
+
+async function rafraichir() {
+  if (!pont) return;
+  const s = await pont.call("status");
+  if (s.ok) afficherStatut(s);
+  else { marquer(s.error); afficherEtat(false, ETATS[s.error] || s.error, s.message); }
+}
+
+// ---- Printer choice -------------------------------------------------------------------
+function basculerTransport() {
+  const tcp = $("transport").value === "tcp";
+  $("bloc-bt").classList.toggle("masque", tcp);
+  $("bloc-tcp").classList.toggle("masque", !tcp);
+  $("btn-appairees").classList.toggle("masque", tcp);
+  $("btn-rechercher").classList.toggle("masque", tcp);
+}
+$("transport").onchange = basculerTransport;
+
+$("codepage").onchange = () => {
+  $("codepage-n").value = $("codepage").selectedOptions[0].dataset.n;
+};
+
+function afficherListe(r) {
+  const liste = $("liste");
+  liste.innerHTML = "";
+  const groupe = (titre, appareils) => {
+    if (!appareils.length) return;
+    const t = document.createElement("div");
+    t.className = "titre";
+    t.textContent = titre;
+    liste.append(t);
+    for (const a of appareils) {
+      const l = document.createElement("label");
+      l.innerHTML = '<input type="radio" name="imprimante"><span></span><small></small>';
+      l.querySelector("input").value = a.address;
+      l.querySelector("input").dataset.nom = a.name;
+      l.querySelector("span").textContent = a.name;
+      l.querySelector("small").textContent = a.address;
+      liste.append(l);
+    }
+  };
+  groupe("Appairées", r.paired || []);
+  groupe("À proximité (appairage au moment du choix)", r.found || []);
+  if (!liste.children.length) liste.innerHTML = '<p class="detail">Aucun appareil. Allumez l\'imprimante puis « Rechercher à proximité ».</p>';
+}
+
+async function chercher(discover) {
+  const boutons = [$("btn-appairees"), $("btn-rechercher")];
+  boutons.forEach((b) => (b.disabled = true));
+  if (discover) journal("Recherche des appareils à proximité (environ 12 s)…");
+  const r = await pont.call("listPrinters", { discover });
+  boutons.forEach((b) => (b.disabled = false));
+  if (r.ok) { afficherListe(r); journal((r.paired.length + r.found.length) + " appareil(s) trouvé(s)", true); }
+  else { marquer(r.error); journal("Recherche impossible : " + r.message, false); }
+}
+$("btn-appairees").onclick = () => chercher(false);
+$("btn-rechercher").onclick = () => chercher(true);
+
+$("btn-enregistrer").onclick = async () => {
+  const tcp = $("transport").value === "tcp";
+  const choix = document.querySelector('input[name="imprimante"]:checked');
+  if (!tcp && !choix) { journal("Choisissez d'abord une imprimante dans la liste.", false); return; }
+  const params = {
+    transport: tcp ? "tcp" : "bt",
+    address: tcp ? $("ip").value.trim() : choix.value,
+    name: tcp ? "Réseau " + $("ip").value.trim() : choix.dataset.nom,
+    codepage: $("codepage").value,
+    codepage_number: parseInt($("codepage-n").value, 10),
+  };
+  $("btn-enregistrer").disabled = true;
+  journal("Enregistrement de " + params.name + "…");
+  const r = await pont.call("selectPrinter", params);
+  $("btn-enregistrer").disabled = false;
+  if (r.ok) {
+    afficherStatut(r);
+    if (r.state === "READY") journal("Imprimante enregistrée et prête", true);
+    else journal("Imprimante enregistrée, mais pas prête : " + r.message, false);
+  }
+  else { marquer(r.error); journal("Imprimante refusée : " + r.message, false); }
+};
+
+$("btn-autoriser").onclick = async () => {
+  const r = await pont.call("requestPermission");
+  if (!r.granted) marquer("PERMISSION_DENIED");
+  journal(r.granted ? "Autorisation Bluetooth accordée" : "Autorisation Bluetooth refusée", r.granted);
+  rafraichir();
+};
+$("btn-activer").onclick = async () => {
+  const r = await pont.call("enableBluetooth");
+  journal(r.enabled ? "Bluetooth activé" : "Bluetooth toujours désactivé", r.enabled);
+  rafraichir();
+};
+
+// ---- Tests ----------------------------------------------------------------------------
+// Fake normalized invoice laid out on 48 columns (80 mm paper).
+function ticketFictif(numero) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = pad(now.getDate()) + "/" + pad(now.getMonth() + 1) + "/" + now.getFullYear()
+    + " " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
+  const num = "FV" + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate())
+    + "-" + String(numero).padStart(4, "0");
+  return {
+    job_id: "test-" + Date.now() + "-" + numero,
+    width_mm: 80,
+    blocks: [
+      { type: "text", text: "LES COCOTIERS", align: "center", bold: true, size: 2 },
+      { type: "text", text: "Cotonou, Rue des Cocotiers", align: "center" },
+      { type: "text", text: "Tél. +229 01 97 00 00 00", align: "center" },
+      { type: "text", text: "IFU : 3202100123456", align: "center" },
+      { type: "text", text: "Régime : Réel Normal", align: "center" },
+      { type: "feed", lines: 1 },
+      { type: "text", text: "FACTURE DE VENTE NORMALISÉE", align: "center", bold: true },
+      { type: "feed", lines: 1 },
+      { type: "row", left: "N° " + num, right: "Ticket " + numero },
+      { type: "row", left: stamp, right: "Caisse 1" },
+      { type: "text", text: "Caissier : Awa Dossou" },
+      { type: "text", text: "Client : Client de passage" },
+      { type: "separator" },
+      { type: "row", left: "ARTICLE", right: "QTÉ x PRIX      TOTAL", bold: true },
+      { type: "separator" },
+      { type: "text", text: "Riz parfumé 5 kg" },
+      { type: "row", left: "", right: "1 x 5 500      5 500 A" },
+      { type: "text", text: "Huile végétale 1 L" },
+      { type: "row", left: "", right: "1 x 2 000      2 000 B" },
+      { type: "text", text: "Pâte d'arachide (crème) – pot élégant" },
+      { type: "row", left: "", right: "2 x 750        1 500 B" },
+      { type: "separator" },
+      { type: "row", left: "TOTAL", right: "9 000 F", bold: true },
+      { type: "row", left: "Espèces reçues", right: "10 000 F" },
+      { type: "row", left: "Monnaie rendue", right: "1 000 F" },
+      { type: "feed", lines: 1 },
+      { type: "row", left: "TAXES", right: "HT       TVA       TTC", bold: true },
+      { type: "row", left: "A Exonéré", right: "5 500         0     5 500" },
+      { type: "row", left: "B TVA 18 %", right: "2 966       534     3 500" },
+      { type: "separator" },
+      { type: "text", text: "SÉCURITÉ DGI", align: "center", bold: true },
+      { type: "row", left: "NIM", right: "BJ0100123456" },
+      { type: "row", left: "Compteurs", right: "0042 / 0128" },
+      { type: "row", left: "Heure MECeF", right: stamp },
+      { type: "row", left: "Code", right: "AB12-CD34-EF56-GH78-IJ90" },
+      { type: "feed", lines: 1 },
+      { type: "qr", data: "https://verify.dgi.bj/demo/" + num, size_mm: 25 },
+      { type: "text", text: "Vérifiez sur verify.dgi.bj", align: "center" },
+      { type: "feed", lines: 1 },
+      { type: "text", text: "Accents : é è ê à â ù û ç ô î ï ë É À Ç", align: "center" },
+      { type: "text", text: "Merci de votre visite", align: "center" },
+      { type: "text", text: "Caisse Kudizy POS · kudizy.com", align: "center" },
+      { type: "feed", lines: 3 },
+      { type: "cut" },
+    ],
+  };
+}
+
+async function imprimer(ticket) {
+  const r = await pont.call("print", ticket);
+  marquer(r.ok ? "PRINTED" : r.error);
+  return r;
+}
+
+function compteRendu(r, libelle) {
+  if (r.ok) journal(libelle + " : " + (r.duplicate ? "doublon ignoré, non réimprimé" : "imprimé") + " (" + r.job_id + ")", true);
+  else journal(libelle + " : " + r.error + " – " + r.message, false);
+}
+
+let numero = 1;
+
+$("btn-test").onclick = async () => {
+  const n = numero++;
+  compteRendu(await imprimer(ticketFictif(n)), "Ticket " + n);
+};
+
+// Same job_id sent twice at once (double tap): exactly one ticket must come out.
+$("btn-double").onclick = async () => {
+  const n = numero++;
+  const t = ticketFictif(n);
+  const [a, b] = await Promise.all([imprimer(t), imprimer(t)]);
+  compteRendu(a, "Ticket " + n + " (1er envoi)");
+  compteRendu(b, "Ticket " + n + " (2e envoi)");
+  journal("Vérifiez qu'UN SEUL ticket n° " + n + " est sorti.");
+};
+
+// Two different job_ids sent at once: two tickets must come out, in order.
+$("btn-deux").onclick = async () => {
+  const n1 = numero++, n2 = numero++;
+  const [a, b] = await Promise.all([imprimer(ticketFictif(n1)), imprimer(ticketFictif(n2))]);
+  compteRendu(a, "Ticket " + n1);
+  compteRendu(b, "Ticket " + n2);
+  journal("Vérifiez que les tickets " + n1 + " puis " + n2 + " sont sortis, dans cet ordre.");
+};
+
+// 50 tickets queued at once: none lost, none mixed, in order.
+$("btn-serie").onclick = async () => {
+  const bouton = $("btn-serie");
+  bouton.disabled = true;
+  let reussis = 0, echecs = 0, faits = 0;
+  const debut = Date.now();
+  const premier = numero;
+  await Promise.all(Array.from({ length: 50 }, () => {
+    const n = numero++;
+    return imprimer(ticketFictif(n)).then((r) => {
+      faits++;
+      if (r.ok) reussis++; else { echecs++; compteRendu(r, "Ticket " + n); }
+      $("compteur").textContent = "Série : " + faits + "/50 – " + reussis + " imprimés, " + echecs + " en échec";
+    });
+  }));
+  const duree = ((Date.now() - debut) / 1000).toFixed(0);
+  journal("Série terminée en " + duree + " s : " + reussis + "/50 imprimés (tickets " + premier + " à " + (numero - 1) + ")", echecs === 0);
+  bouton.disabled = false;
+};
+
+$("btn-effacer").onclick = () => { $("journal").innerHTML = ""; $("compteur").textContent = ""; };
+
+$("btn-etat").onclick = async () => {
+  await rafraichir();
+  journal("État : " + $("etat-texte").textContent + ($("etat-detail").textContent ? " – " + $("etat-detail").textContent : ""));
+};
+
+// ---- Start ----------------------------------------------------------------------------
+dessinerGrille();
+basculerTransport();
+if (!pont) {
+  $("sans-pont").classList.remove("masque");
+  afficherEtat(false, "Pont d'impression absent", "Cette page doit être ouverte dans l'application Kudizy POS.");
+  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+} else {
+  // Pushed by the app when the printer or Bluetooth state changes.
+  pont.onEvent((e) => {
+    if (e.event !== "status") return;
+    marquer(e.state);
+    afficherEtat(e.state === "READY", ETATS[e.state] || e.state, e.message);
+  });
+  rafraichir().then(() => chercher(false)).catch(() => {});
+}
+</script>
+</body>
+</html>
