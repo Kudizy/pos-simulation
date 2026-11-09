@@ -60,6 +60,9 @@ internal object BridgeProtocol {
     fun statusEvent(code: StatusCode): String =
         JSONObject().put("event", "status").put("state", code.name).put("message", code.message).toString()
 
+    /** Full status event (Bluetooth, permission, printer), same fields as the `status` reply. */
+    fun statusEvent(status: PrinterStatus): String = toJson(status).put("event", "status").toString()
+
     fun toJson(status: PrinterStatus): JSONObject = JSONObject()
         .put("state", status.code.name)
         .put("message", status.code.message)

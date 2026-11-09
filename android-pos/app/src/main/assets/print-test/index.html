@@ -454,9 +454,7 @@ if (!pont) {
 } else {
   // Pushed by the app when the printer or Bluetooth state changes.
   pont.onEvent((e) => {
-    if (e.event !== "status") return;
-    marquer(e.state);
-    afficherEtat(e.state === "READY", ETATS[e.state] || e.state, e.message);
+    if (e.event === "status") afficherStatut(e); // Bluetooth/printer lines update when present
   });
   rafraichir().then(() => chercher(false)).catch(() => {});
 }

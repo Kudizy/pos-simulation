@@ -47,7 +47,7 @@ if (!r.ok) afficherErreur(r.message); // message prêt à afficher au commerçan
 | Requête | `{ id, method, params }` |
 | Réponse OK | `{ id, ok: true, ...résultat }` |
 | Réponse en erreur | `{ id, ok: false, error: "CODE", message: "texte en français" }` |
-| Événement (sans requête) | `{ event: "status", state: "CODE", message }` : l'état de l'imprimante ou du Bluetooth a changé |
+| Événement (sans requête) | `{ event: "status", state: "CODE", message }` : l'état de l'imprimante a changé. Quand le Bluetooth est activé ou coupé, l'événement contient en plus `bluetooth` et `printer` (mêmes champs que la réponse de `status`). |
 
 ## Méthodes
 

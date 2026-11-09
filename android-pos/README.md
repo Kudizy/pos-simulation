@@ -30,7 +30,9 @@ docker run -d --name imprimante-virtuelle -p 9100:9100 -p 8080:80 gilbertfl/escp
 
 Dans la page : section 2, choisir « Réseau (IP) », adresse `10.0.2.2:9100`, puis Enregistrer. Les tickets s'affichent sur http://localhost:8080.
 
-Sur un vrai téléphone branché en USB : `adb reverse tcp:9100 tcp:9100`, puis utiliser l'adresse `127.0.0.1:9100`.
+Sur un vrai téléphone branché en USB : lancer `./scripts/imprimante-virtuelle.sh`, puis utiliser l'adresse `127.0.0.1:9100`. À relancer après chaque rebranchement USB.
+
+Le script publie le simulateur sur le port **19100** du Mac (`-p 19100:9100`) et fait `adb reverse tcp:9100 tcp:19100`. Le port 9100 du Mac est évité car Flutter DevTools l'occupe souvent : les tickets y seraient « imprimés » sans jamais arriver au simulateur.
 
 ## Architecture
 

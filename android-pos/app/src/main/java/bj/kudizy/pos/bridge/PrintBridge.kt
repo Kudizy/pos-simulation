@@ -59,8 +59,10 @@ class PrintBridge(
             queue.printerStatus.filterNotNull().collect { push(it) }
         }
         scope.launch {
-            scanner.enabledChanges().collect { enabled ->
-                push(if (enabled) service.status().code else StatusCode.BT_OFF)
+            // Bluetooth switched from the phone settings: send the full status so the page
+            // also updates its Bluetooth line, not only the main state.
+            scanner.enabledChanges().collect {
+                pageChannel?.postMessage(BridgeProtocol.statusEvent(service.status()))
             }
         }
     }
