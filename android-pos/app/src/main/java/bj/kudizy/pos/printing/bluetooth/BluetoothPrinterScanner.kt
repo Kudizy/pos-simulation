@@ -16,9 +16,11 @@ import androidx.core.content.IntentCompat
 import bj.kudizy.pos.printing.model.BluetoothPrinter
 import bj.kudizy.pos.printing.model.PrinterException
 import bj.kudizy.pos.printing.model.StatusCode
+import bj.kudizy.pos.printing.model.TransportType
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -74,12 +76,28 @@ class BluetoothPrinterScanner(private val context: Context) {
         val found = LinkedHashMap<String, BluetoothPrinter>()
         guarded {
             withTimeoutOrNull(durationMs) {
-                broadcasts(BluetoothDevice.ACTION_FOUND, BluetoothAdapter.ACTION_DISCOVERY_FINISHED) {
+                broadcasts(
+                    BluetoothAdapter.ACTION_DISCOVERY_STARTED,
+                    BluetoothDevice.ACTION_FOUND,
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED,
+                ) {
                     adapter.cancelDiscovery()
                     adapter.startDiscovery()
                 }
-                    .takeWhile { it.action == BluetoothDevice.ACTION_FOUND }
-                    .collect { intent -> intent.device()?.let { found[it.address] = it.toPrinter() } }
+                    // cancelDiscovery() of an earlier scan sends its own FINISHED: ignore
+                    // everything until our scan has actually started.
+                    .dropWhile { it.action != BluetoothAdapter.ACTION_DISCOVERY_STARTED }
+                    .takeWhile { it.action != BluetoothAdapter.ACTION_DISCOVERY_FINISHED }
+                    .filter { it.action == BluetoothDevice.ACTION_FOUND }
+                    .collect { intent ->
+                        val device = intent.device() ?: return@collect
+                        // device.name is often still null during a scan; the intent carries it.
+                        val name = intent.getStringExtra(BluetoothDevice.EXTRA_NAME) ?: device.name
+                        // A device can be reported several times: keep the first known name.
+                        if (name != null || device.address !in found) {
+                            found[device.address] = device.toPrinter().copy(name = name ?: device.address)
+                        }
+                    }
             }
             adapter.cancelDiscovery()
         }
@@ -107,6 +125,11 @@ class BluetoothPrinterScanner(private val context: Context) {
             }
             device.toPrinter()
         }
+    }
+
+    /** Whether Android knows [address] as a dual-mode device (classic + BLE). */
+    fun isDualMode(address: String): Boolean = guarded {
+        adapter?.getRemoteDevice(address)?.type == BluetoothDevice.DEVICE_TYPE_DUAL
     }
 
     /** Emits `true` / `false` each time Bluetooth is switched on / off. */
@@ -154,5 +177,10 @@ class BluetoothPrinterScanner(private val context: Context) {
     private fun Intent.device(): BluetoothDevice? =
         IntentCompat.getParcelableExtra(this, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
 
-    private fun BluetoothDevice.toPrinter() = BluetoothPrinter(name = name ?: address, address = address)
+    // BLE-only devices need the GATT transport; classic and dual-mode ones use SPP.
+    private fun BluetoothDevice.toPrinter() = BluetoothPrinter(
+        name = name ?: address,
+        address = address,
+        transport = if (type == BluetoothDevice.DEVICE_TYPE_LE) TransportType.BLE else TransportType.BLUETOOTH,
+    )
 }

@@ -218,7 +218,7 @@ function afficherStatut(s) {
   if (s.printer !== undefined) {
     $("info-imprimante").textContent = "Imprimante : " + (s.printer ? s.printer.name + " (" + s.printer.codepage + ")" : "aucune");
     if (s.printer) {
-      $("transport").value = s.printer.transport;
+      $("transport").value = s.printer.transport === "tcp" ? "tcp" : "bt"; // BLE is listed with Bluetooth
       $("codepage").value = s.printer.codepage;
       $("codepage-n").value = s.printer.codepage_number;
       if (s.printer.transport === "tcp") $("ip").value = s.printer.address;
@@ -262,13 +262,14 @@ function afficherListe(r) {
       l.innerHTML = '<input type="radio" name="imprimante"><span></span><small></small>';
       l.querySelector("input").value = a.address;
       l.querySelector("input").dataset.nom = a.name;
-      l.querySelector("span").textContent = a.name;
+      l.querySelector("input").dataset.transport = a.transport || "bt";
+      l.querySelector("span").textContent = a.name + (a.transport === "ble" ? " (BLE)" : "");
       l.querySelector("small").textContent = a.address;
       liste.append(l);
     }
   };
   groupe("Appairées", r.paired || []);
-  groupe("À proximité (appairage au moment du choix)", r.found || []);
+  groupe("À proximité (appairage au moment du choix, sauf BLE)", r.found || []);
   if (!liste.children.length) liste.innerHTML = '<p class="detail">Aucun appareil. Allumez l\'imprimante puis « Rechercher à proximité ».</p>';
 }
 
@@ -289,7 +290,7 @@ $("btn-enregistrer").onclick = async () => {
   const choix = document.querySelector('input[name="imprimante"]:checked');
   if (!tcp && !choix) { journal("Choisissez d'abord une imprimante dans la liste.", false); return; }
   const params = {
-    transport: tcp ? "tcp" : "bt",
+    transport: tcp ? "tcp" : choix.dataset.transport,
     address: tcp ? $("ip").value.trim() : choix.value,
     name: tcp ? "Réseau " + $("ip").value.trim() : choix.dataset.nom,
     codepage: $("codepage").value,

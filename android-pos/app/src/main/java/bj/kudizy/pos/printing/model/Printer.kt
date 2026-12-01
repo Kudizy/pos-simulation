@@ -7,6 +7,9 @@ enum class TransportType(val wireName: String) {
     /** Bluetooth classic (SPP): phones and tablets at the counter. */
     BLUETOOTH("bt"),
 
+    /** Bluetooth Low Energy (GATT): printers that only advertise over BLE. */
+    BLE("ble"),
+
     /** Raw TCP on port 9100: network printers and the Docker simulator (emulator testing). */
     TCP("tcp");
 
@@ -30,8 +33,17 @@ data class PrinterConfig(
     val codePageNumber: Int = codePage.defaultEscPosNumber,
 )
 
-/** A Bluetooth device shown in the printer list. */
-data class BluetoothPrinter(val name: String, val address: String)
+/**
+ * A Bluetooth device shown in the printer list.
+ *
+ * @property transport [TransportType.BLE] for devices that only speak BLE, otherwise
+ *   [TransportType.BLUETOOTH] (classic or dual mode: SPP is faster and better supported).
+ */
+data class BluetoothPrinter(
+    val name: String,
+    val address: String,
+    val transport: TransportType = TransportType.BLUETOOTH,
+)
 
 /** Result of a printer search: [found] excludes devices already in [paired]. */
 data class PrinterList(val paired: List<BluetoothPrinter>, val found: List<BluetoothPrinter>)

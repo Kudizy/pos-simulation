@@ -40,12 +40,18 @@ Le script publie le simulateur sur le port **19100** du Mac (`-p 19100:9100`) et
 ui/        MainActivity (Compose), WebShell (WebView, retour, écran « Réessayer »)
 bridge/    PrintBridge (window.KudizyPrint), BridgeProtocol (format JSON), TicketParser
 printing/  PrinterService (cas d'usage), PrintQueue (ordre, doublons, reconnexion),
-           escpos/ (encodage, pages de code, état DLE EOT), transport/ (Bluetooth SPP, TCP),
+           escpos/ (encodage, pages de code, état DLE EOT), transport/ (Bluetooth SPP, BLE, TCP),
            bluetooth/ (autorisations, recherche, appairage), PrinterRepository (imprimante mémorisée)
 AppContainer  relie le tout (sans framework d'injection de dépendances)
 ```
 
 Règle de dépendance : `ui → bridge → printing`. La couche `printing` ne connaît ni la WebView ni le JSON.
+
+## Imprimantes BLE
+
+Certaines imprimantes ne parlent qu'en Bluetooth Low Energy (affichées « (BLE) » dans la liste) ou refusent l'appairage classique. L'app les utilise en BLE, sans appairage : elle écrit les tickets par paquets dans le service `18F0` (ou un autre service connu, voir `GattPrinterProfile.kt`).
+
+Si une imprimante BLE est connectée mais reste « introuvable », chercher la ligne `BleTransport` dans logcat : elle liste les services de l'imprimante, à ajouter à `KNOWN_PRINTER_SERVICES`.
 
 ## Passer à la vraie caisse
 

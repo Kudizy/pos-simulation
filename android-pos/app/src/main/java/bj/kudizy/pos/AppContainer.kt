@@ -6,6 +6,7 @@ import bj.kudizy.pos.printing.PrinterRepository
 import bj.kudizy.pos.printing.PrinterService
 import bj.kudizy.pos.printing.bluetooth.BluetoothPrinterScanner
 import bj.kudizy.pos.printing.model.TransportType
+import bj.kudizy.pos.printing.transport.BleTransport
 import bj.kudizy.pos.printing.transport.BluetoothTransport
 import bj.kudizy.pos.printing.transport.TcpTransport
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
         transportFactory = { config ->
             when (config.transport) {
                 TransportType.BLUETOOTH -> BluetoothTransport(scanner.adapter, config.address)
+                TransportType.BLE -> BleTransport(context, scanner.adapter, config.address)
                 TransportType.TCP -> TcpTransport(config.address)
             }
         },

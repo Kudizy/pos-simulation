@@ -56,10 +56,11 @@ if (!r.ok) afficherErreur(r.message); // message prêt à afficher au commerçan
 | `status` | – | `{ state, message, bluetooth: { available, enabled, permission }, printer: { name, address, transport, codepage, codepage_number } \| null }`. Se connecte à l'imprimante pour vérifier son état. |
 | `requestPermission` | – | `{ granted }`. Affiche la demande d'autorisation Bluetooth d'Android. |
 | `enableBluetooth` | – | `{ enabled }`. Affiche la demande d'activation du Bluetooth. |
-| `listPrinters` | `{ discover: bool }` | `{ paired: [{ name, address }], found: [...] }`. `discover: true` cherche aussi les appareils à proximité (environ 12 s). |
-| `selectPrinter` | `{ address, transport: "bt" \| "tcp", name?, codepage?, codepage_number? }` | Même résultat que `status`. Appaire l'imprimante si besoin (Android affiche sa fenêtre d'appairage), l'enregistre, puis teste la connexion. |
+| `listPrinters` | `{ discover: bool }` | `{ paired: [{ name, address, transport }], found: [...] }` (`transport` : `"bt"` ou `"ble"`, à renvoyer tel quel à `selectPrinter`). `discover: true` cherche aussi les appareils à proximité (environ 12 s). |
+| `selectPrinter` | `{ address, transport: "bt" \| "ble" \| "tcp", name?, codepage?, codepage_number? }` | Même résultat que `status`. En `"bt"`, appaire l'imprimante si besoin (Android affiche sa fenêtre d'appairage) ; une imprimante double mode qui refuse l'appairage est enregistrée en `"ble"`. Enregistre l'imprimante, puis teste la connexion. |
 | `print` | le ticket (voir plus bas) | `{ job_id, duplicate }` |
 
+`transport: "ble"` : imprimante Bluetooth Low Energy, sans appairage. Plus lente ; papier et capot détectés seulement si l'imprimante répond en BLE.
 `transport: "tcp"` : `address` = `hôte:port` (imprimante réseau, ou simulateur Docker depuis l'émulateur : `10.0.2.2:9100`).
 `codepage` : `PC858` (par défaut), `PC850` ou `WPC1252`. `codepage_number` : numéro `ESC t`, qui varie selon la marque.
 

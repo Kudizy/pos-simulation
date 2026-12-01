@@ -3,6 +3,7 @@ package bj.kudizy.pos.printing
 import bj.kudizy.pos.printing.bluetooth.BluetoothPrinterScanner
 import bj.kudizy.pos.printing.model.PrintOutcome
 import bj.kudizy.pos.printing.model.PrinterConfig
+import bj.kudizy.pos.printing.model.PrinterException
 import bj.kudizy.pos.printing.model.PrinterList
 import bj.kudizy.pos.printing.model.PrinterStatus
 import bj.kudizy.pos.printing.model.StatusCode
@@ -29,8 +30,8 @@ class PrinterService(
         val printer = withContext(Dispatchers.IO) { repository.get() }
         val code = when {
             printer == null -> StatusCode.NO_PRINTER
-            printer.transport == TransportType.BLUETOOTH && !scanner.isEnabled -> StatusCode.BT_OFF
-            printer.transport == TransportType.BLUETOOTH && !scanner.hasConnectPermission() -> StatusCode.PERMISSION_DENIED
+            printer.usesBluetooth && !scanner.isEnabled -> StatusCode.BT_OFF
+            printer.usesBluetooth && !scanner.hasConnectPermission() -> StatusCode.PERMISSION_DENIED
             else -> queue.probe()
         }
         return PrinterStatus(
@@ -56,13 +57,19 @@ class PrinterService(
         }
 
     /**
-     * Saves [config] as the printer to use, pairing it first if it is a Bluetooth device
-     * that is not paired yet. The returned status tells whether it is ready.
+     * Saves [config] as the printer to use, pairing it first if it is a Bluetooth classic
+     * device that is not paired yet (BLE printers need no pairing). The returned status
+     * tells whether it is ready.
      */
     suspend fun selectPrinter(config: PrinterConfig): PrinterStatus {
         val saved = if (config.transport == TransportType.BLUETOOTH) {
-            val device = scanner.ensureBonded(config.address)
-            config.copy(name = device.name)
+            try {
+                config.copy(name = scanner.ensureBonded(config.address).name)
+            } catch (e: PrinterException) {
+                // Some dual-mode printers refuse classic pairing but print over BLE without it.
+                if (e.code != StatusCode.NOT_FOUND || !scanner.isDualMode(config.address)) throw e
+                config.copy(transport = TransportType.BLE)
+            }
         } else {
             config
         }
@@ -72,4 +79,7 @@ class PrinterService(
 
     /** Prints [ticket] through the queue (ordered, de-duplicated by job id). */
     suspend fun print(ticket: Ticket): PrintOutcome = queue.print(ticket)
+
+    private val PrinterConfig.usesBluetooth: Boolean
+        get() = transport == TransportType.BLUETOOTH || transport == TransportType.BLE
 }

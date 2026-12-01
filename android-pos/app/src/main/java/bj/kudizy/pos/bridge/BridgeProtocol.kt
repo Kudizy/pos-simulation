@@ -80,7 +80,9 @@ internal object BridgeProtocol {
         .put("found", toJson(list.found))
 
     private fun toJson(printers: List<BluetoothPrinter>) = JSONArray().apply {
-        printers.forEach { put(JSONObject().put("name", it.name).put("address", it.address)) }
+        printers.forEach {
+            put(JSONObject().put("name", it.name).put("address", it.address).put("transport", it.transport.wireName))
+        }
     }
 
     private fun toJson(config: PrinterConfig): JSONObject = JSONObject()
@@ -90,7 +92,7 @@ internal object BridgeProtocol {
         .put("codepage", config.codePage.name)
         .put("codepage_number", config.codePageNumber)
 
-    /** `{ address, transport: "bt" | "tcp", name?, codepage?, codepage_number? }` */
+    /** `{ address, transport: "bt" | "ble" | "tcp", name?, codepage?, codepage_number? }` */
     fun printerConfigFrom(params: JSONObject): PrinterConfig {
         val address = params.optString("address").trim()
         val transport = TransportType.fromWire(params.optString("transport", TransportType.BLUETOOTH.wireName))
