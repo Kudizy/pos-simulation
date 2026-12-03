@@ -54,6 +54,8 @@ class BleTransport(
     private var packetSize = MIN_PACKET_SIZE
     @Volatile private var connected = false
 
+    override val isConnected: Boolean get() = connected
+
     override fun open() {
         if (adapter == null || !adapter.isEnabled) throw PrinterException(StatusCode.BT_OFF)
         try {

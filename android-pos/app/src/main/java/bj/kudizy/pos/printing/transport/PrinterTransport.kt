@@ -18,6 +18,12 @@ interface PrinterTransport : Closeable {
      */
     val keepsConnectionOpen: Boolean get() = true
 
+    /**
+     * False once the link is known to be down without having to send anything (BLE
+     * reports disconnections). Stream links cannot tell and always answer true.
+     */
+    val isConnected: Boolean get() = true
+
     /** Connects to the printer. @throws PrinterException with the reason when it cannot. */
     fun open()
 

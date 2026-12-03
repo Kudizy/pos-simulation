@@ -7,16 +7,20 @@ import bj.kudizy.pos.printing.model.PrinterConfig
 import bj.kudizy.pos.printing.model.PrinterException
 import bj.kudizy.pos.printing.model.StatusCode
 import bj.kudizy.pos.printing.model.Ticket
+import bj.kudizy.pos.printing.model.TransportType
 import bj.kudizy.pos.printing.transport.PrinterTransport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import java.io.IOException
 
 /**
@@ -32,6 +36,11 @@ import java.io.IOException
  * The connection is kept open between tickets and re-opened lazily, so a printer
  * switched off and on again works for the next ticket without any user action.
  *
+ * Live state: when no request arrives for [idleCheckMs], the worker checks the printer
+ * (cover, paper, link) and publishes any change on [printerStatus]; an unreachable
+ * printer is retried every [reconnectMs]. Network printers are not watched: opening a
+ * raw TCP connection would print an empty job.
+ *
  * @param currentPrinter returns the printer chosen by the user, read on every request.
  * @param transportFactory creates an unopened link for a printer.
  */
@@ -40,6 +49,8 @@ class PrintQueue(
     private val currentPrinter: () -> PrinterConfig?,
     private val transportFactory: (PrinterConfig) -> PrinterTransport,
     private val statusTimeoutMs: Long = 500,
+    private val idleCheckMs: Long = 2_000,
+    private val reconnectMs: Long = 5_000,
     workerDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private sealed interface Request
@@ -58,6 +69,7 @@ class PrintQueue(
     private var transportConfig: PrinterConfig? = null
     /** Whether each printer (by address) answers DLE EOT; unknown until first tried. */
     private val statusSupport = HashMap<String, Boolean>()
+    private var lastReconnectAt = 0L
 
     private val _printerStatus = MutableStateFlow<StatusCode?>(null)
 
@@ -66,8 +78,9 @@ class PrintQueue(
 
     init {
         scope.launch(workerDispatcher) {
-            for (request in requests) {
-                when (request) {
+            while (true) {
+                when (val request = nextRequest()) {
+                    null -> watch()
                     is PrintRequest -> {
                         val outcome = runPrint(request.ticket)
                         releasePerJobLink()
@@ -109,6 +122,42 @@ class PrintQueue(
     }
 
     // ---- Worker side -------------------------------------------------------------------
+
+    /** The next request, or null after [idleCheckMs] without any (select never drops one). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun nextRequest(): Request? = select {
+        requests.onReceive { it }
+        onTimeout(idleCheckMs) { null }
+    }
+
+    /** Idle check: publishes cover / paper / link changes without waiting for a ticket. */
+    private fun watch() {
+        val config = currentPrinter() ?: return
+        if (config.transport == TransportType.TCP) return
+        val link = transport
+        if (link == null || transportConfig != config) {
+            val now = System.currentTimeMillis()
+            if (now - lastReconnectAt < reconnectMs) return
+            lastReconnectAt = now
+            runProbe() // reconnects, so a printer switched back on shows "ready" by itself
+            return
+        }
+        val code = try {
+            when {
+                !link.isConnected -> null
+                statusSupport[config.address] != true -> return // model cannot report: nothing to watch
+                else -> queryStatus(link, config.address)
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (code == null) {
+            // Silent or dropped link: the printer was switched off or went out of range.
+            closeTransport()
+            lastReconnectAt = System.currentTimeMillis()
+        }
+        _printerStatus.value = code ?: StatusCode.OFFLINE
+    }
 
     private fun finish(request: PrintRequest, outcome: PrintOutcome) {
         synchronized(lock) {
@@ -213,7 +262,7 @@ class PrintQueue(
     }
 
     private fun connect(config: PrinterConfig): PrinterTransport {
-        transport?.let { if (transportConfig == config) return it }
+        transport?.let { if (transportConfig == config && it.isConnected) return it }
         closeTransport()
         val link = transportFactory(config)
         try {

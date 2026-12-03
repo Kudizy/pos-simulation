@@ -47,7 +47,7 @@ if (!r.ok) afficherErreur(r.message); // message prêt à afficher au commerçan
 | Requête | `{ id, method, params }` |
 | Réponse OK | `{ id, ok: true, ...résultat }` |
 | Réponse en erreur | `{ id, ok: false, error: "CODE", message: "texte en français" }` |
-| Événement (sans requête) | `{ event: "status", state: "CODE", message }` : l'état de l'imprimante a changé. Quand le Bluetooth est activé ou coupé, l'événement contient en plus `bluetooth` et `printer` (mêmes champs que la réponse de `status`). |
+| Événement (sans requête) | `{ event: "status", state: "CODE", message }` : l'état de l'imprimante a changé. Envoyé dès le changement : hors impression, l'app interroge l'imprimante Bluetooth toutes les 2 s (capot, papier, liaison) et retente une imprimante injoignable toutes les 5 s ; les imprimantes réseau ne sont pas surveillées. Quand le Bluetooth est activé ou coupé, l'événement contient en plus `bluetooth` et `printer` (mêmes champs que la réponse de `status`). |
 
 ## Méthodes
 

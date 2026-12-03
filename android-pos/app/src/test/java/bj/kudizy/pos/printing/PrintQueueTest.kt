@@ -14,7 +14,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -139,6 +141,45 @@ class PrintQueueTest {
         config = null
         assertEquals(PrintOutcome.Failed("A", StatusCode.NO_PRINTER), queue.print(ticket("A")))
         assertEquals(StatusCode.NO_PRINTER, queue.probe())
+    }
+
+    // ---- Live state while idle ----------------------------------------------------------
+
+    // Lazy: only the tests below start a watching queue, so it never touches the others.
+    private val watched by lazy {
+        PrintQueue(scope, { config }, { printer.transport() }, statusTimeoutMs = 10, idleCheckMs = 20, reconnectMs = 20)
+    }
+
+    private suspend fun awaitStatus(expected: StatusCode) {
+        withTimeoutOrNull(2_000) { watched.printerStatus.first { it == expected } }
+        assertEquals(expected, watched.printerStatus.value)
+    }
+
+    @Test
+    fun `cover opened then closed while idle is reported without printing`() = runBlocking {
+        awaitStatus(StatusCode.READY) // connects by itself, no ticket needed
+        printer.statusByte = 0x16 // cover-open bit
+        awaitStatus(StatusCode.COVER_OPEN)
+        printer.statusByte = 0x12
+        awaitStatus(StatusCode.READY)
+        assertTrue(printer.printedJobs.isEmpty())
+    }
+
+    @Test
+    fun `printer switched off then on while idle is reported both ways`() = runBlocking {
+        awaitStatus(StatusCode.READY)
+        printer.reachable = false
+        awaitStatus(StatusCode.OFFLINE)
+        printer.reachable = true
+        awaitStatus(StatusCode.READY)
+    }
+
+    @Test
+    fun `network printers are never watched`() = runBlocking {
+        config = PrinterConfig("10.0.0.5:9100", "Net", TransportType.TCP)
+        watched // start it
+        kotlinx.coroutines.delay(200)
+        assertEquals(0, printer.opens) // an idle connection would print an empty job
     }
 
     /** Lets the just-started coroutine reach the queue before starting the next one. */
